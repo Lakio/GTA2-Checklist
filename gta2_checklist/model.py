@@ -11,6 +11,9 @@ class Snapshot:
     in_game: bool = False
     district: str | None = None                   # code du quartier chargé (wil, ste, bil)
     player: tuple[float, float, float] | None = None   # position en cases (x, y, z)
+    score: int | None = None
+    lives: int | None = None
+    multiplier: int | None = None
     missions_flags: dict[str, bool] = field(default_factory=dict)   # fichier → réussie
     missions_passed: int | None = None
     frenzies_passed: int | None = None

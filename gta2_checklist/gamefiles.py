@@ -9,7 +9,8 @@ from . import gta2data
 
 APPDATA_NAME = "GTA2_Checklist"
 TEXTS = ("f.gxt", "e.gxt")          # français, sinon anglais
-DATA_VERSION = 3
+DATA_VERSION = 4
+LEVELS = ("facile", "moyen", "difficile")
 
 
 def app_dir() -> Path:
@@ -85,6 +86,7 @@ def build_game_data(data_dir: str, say=lambda _t: None) -> dict:
     say("Lecture des textes…")
     gxt = load_texts(d)
     districts, maps = [], {}
+    sequence = dict(gta2data.load_sequence(d))
     for code, name in gta2data.DISTRICTS:
         say(f"Lecture des scripts de {name}…")
         dist = gta2data.extract_district(d, code, name, gxt)
@@ -96,6 +98,11 @@ def build_game_data(data_dir: str, say=lambda _t: None) -> dict:
             f["area"] = gta2data.area_name(zones, f["x"], f["y"])
         data["token_areas"] = [gta2data.area_name(zones, t[0], t[1]) for t in data["tokens"]]
         data["zones"] = zones
+        k = len(districts)
+        data["bonus"] = [{"file": stem, "letter": chr(ord("A") + 3 * k + n),
+                          "level": LEVELS[n] if n < len(LEVELS) else "",
+                          "brief": gta2data.bonus_brief(d / f"{stem}.scr", gxt)}
+                         for n, stem in enumerate(sequence.get(code, []))]
         districts.append(data)
         png = out_dir / f"map_{code}.png"
         say(f"Dessin de la carte de {name}…")

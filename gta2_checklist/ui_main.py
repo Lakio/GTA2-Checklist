@@ -1,5 +1,7 @@
 """Fenêtre principale : checklist par quartier à gauche, carte du quartier à droite."""
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QBrush, QColor, QFont, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -9,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
                                QVBoxLayout, QWidget)
 
 from . import APP_NAME, __version__, gamefiles
-from .catalog import Item, all_items, build_catalog, evaluate
+from .catalog import Item, all_items, build_catalog, evaluate, money, stage
 from .model import Snapshot
 from .source import SourceController
 from .ui_map import LAYERS, MapView
@@ -34,14 +36,17 @@ class MainWindow(QMainWindow):
         self.by_id = {it.id: it for it in self.items}
         self.districts = {c.id: c.district for c in self.cats}
         self.snap: Snapshot | None = None
+        self.profile = None
         self.auto: dict[str, bool | None] = {}
 
         self._build_ui()
         self._build_menu()
         self.refresh()
 
-        self.source = SourceController(game_data.get("districts", []), self)
+        game_dir = str(Path(data_dir).parent) if data_dir else None
+        self.source = SourceController(game_data.get("districts", []), game_dir, self)
         self.source.worker.snapshot.connect(self.on_snapshot)
+        self.source.worker.profile.connect(self.on_profile)
         self.source.worker.status.connect(self.on_status)
         self.source.start()
 
@@ -265,6 +270,10 @@ class MainWindow(QMainWindow):
             if state in (-3, -4) and kf.get(str(i)) != -3 and kf.get(str(i)) != state:
                 kf[str(i)] = state
                 changed = True
+        for key, value in (("score", snap.score), ("jobs", snap.missions_passed)):
+            if value is not None and value > store.get(key, -1):
+                store[key] = value
+                changed = True
         if snap.tokens_collected is not None:
             tokens = set(store.get("tokens", []))
             if not set(snap.tokens_collected) <= tokens:
@@ -272,6 +281,10 @@ class MainWindow(QMainWindow):
                 changed = True
         if changed:
             gamefiles.save_json("live.json", self.live_store)
+
+    def on_profile(self, prof):
+        self.profile = prof
+        self.refresh()
 
     def on_status(self, level: str, text: str):
         color = STATUS_COLORS.get(level, "#7f8c8d")
@@ -283,14 +296,35 @@ class MainWindow(QMainWindow):
         return self.auto.get(it.id) is True
 
     def refresh(self):
-        self.auto = {it.id: evaluate(it.rule, self.live_store) for it in self.items}
+        self.ctx = {"live": self.live_store, "profile": self.profile, "districts": self.districts}
+        self.auto = {it.id: evaluate(it.rule, self.ctx) for it in self.items}
         self._refresh_tree()
         self._refresh_header()
         self._refresh_map()
 
+    def _suffix(self, it: Item) -> str:
+        if not it.rule:
+            return ""
+        op, code = it.rule[0], it.rule[1]
+        seen = self.live_store.get(code, {})
+        if op == "score":
+            best = seen.get("score")
+            main = stage(self.ctx, code, 0)
+            if main and main.best > (best or 0):
+                best = main.best
+            return f"  (meilleur vu : {money(best)})" if best else ""
+        if op == "bonus":
+            st = stage(self.ctx, code, it.rule[2])
+            return f"  (meilleur score : {money(st.best)})" if st and st.best else ""
+        return ""
+
     def _state_text(self, it: Item, eff: bool) -> str:
         if eff:
             return "Fait"
+        if it.rule and it.rule[0] == "bonus":
+            st = stage(self.ctx, it.rule[1], it.rule[2])
+            if st and st.unlocked:
+                return "Débloqué, à jouer"
         if it.rule and it.rule[0] == "frenzy":
             state = self.live_store.get(it.rule[1], {}).get("frenzies", {}).get(str(it.rule[2]))
             if state == -4:
@@ -308,6 +342,7 @@ class MainWindow(QMainWindow):
                 eff = self.effective(it)
                 auto = self.auto.get(it.id)
                 node.setCheckState(0, Qt.Checked if eff else Qt.Unchecked)
+                node.setText(0, it.name + self._suffix(it))
                 node.setText(1, self._state_text(it, eff))
                 node.setForeground(1, QBrush(green if eff else orange))
                 if it.id in self.manual:
@@ -360,9 +395,13 @@ class MainWindow(QMainWindow):
         m, mt = self._count(s.district, "mission|final")
         k, kt = self._count(s.district, "frenzy")
         t, tt = self._count(s.district, "token")
+        target = d.get("target") or 0
+        if s.score is not None:
+            pct = min(100, 100 * s.score // target) if target else 0
+            parts.append(f"Score <b>{money(s.score)}</b>" + (f" / {money(target)} ({pct} %)" if target else ""))
+        if s.multiplier is not None:
+            parts.append(f"×{s.multiplier}   Vies {s.lives}")
         parts.append(f"Boulots <b>{m}</b> / {mt}")
-        if s.missions_passed is not None:
-            parts.append(f"compteur du jeu : {s.missions_passed} missions réussies")
         parts.append(f"Kill frenzies <b>{k}</b> / {kt}")
         parts.append(f"Jetons <b>{t}</b> / {tt}" if s.tokens_collected is not None
                      else "Jetons : non lus")
@@ -513,6 +552,7 @@ class MainWindow(QMainWindow):
             for k, v in s.diagnostics.items():
                 lines.append(f"  {k} : {v}")
             lines.append(f"Position (cases) : {s.player}")
+            lines.append(f"Score : {s.score}   vies : {s.lives}   multiplicateur : {s.multiplier}")
             lines.append(f"Compteurs : missions réussies {s.missions_passed}, kill frenzies "
                          f"réussis {s.frenzies_passed}, ratés {s.frenzies_failed}")
             lines.append("Missions réussies (drapeaux) : "
@@ -520,6 +560,17 @@ class MainWindow(QMainWindow):
             lines.append("Kill frenzies : " + ", ".join(
                 f"{i + 1}={KF_TEXT.get(v, v)}" for i, v in enumerate(s.frenzy_states) if v))
             lines.append(f"Jetons ramassés : {s.tokens_collected}")
+        lines.append("")
+        prof = self.profile
+        if prof:
+            lines.append(f"Profil : {prof.path} (joueur n°{prof.slot} « {prof.name} »)")
+            for (code, name), row in zip([(c.id, c.name) for c in self.cats], prof.stages):
+                lines.append(f"  {name:<12} " + "   ".join(
+                    f"{'quartier' if n == 0 else f'bonus {n}'} : "
+                    f"{'débloqué' if st.unlocked else 'bloqué'}, meilleur {st.best}"
+                    for n, st in enumerate(row)))
+        else:
+            lines.append("Profil (player\\plyslotN.dat) : non lu")
         lines.append("")
         lines.append("Résultats vus en jeu (live.json) :")
         for code, seen in self.live_store.items():
@@ -530,7 +581,8 @@ class MainWindow(QMainWindow):
         for d in self.districts.values():
             lines.append(f"  [{d['code']}] {d['name']} : {len(d['missions'])} missions + dernier boulot, "
                          f"{len(d['frenzies'])} kill frenzies, {len(d['tokens'])} jetons placés, "
-                         f"compteurs {d['counters']}")
+                         f"compteurs {d['counters']}, score à atteindre {d.get('target')}, "
+                         f"{d.get('total_jobs')} boulots, bonus {[b['file'] for b in d.get('bonus', [])]}")
 
         dlg = QDialog(self)
         dlg.setWindowTitle("Diagnostic")
@@ -550,8 +602,10 @@ class MainWindow(QMainWindow):
     def show_about(self):
         QMessageBox.about(self, APP_NAME, (
             f"<b>{APP_NAME} {__version__}</b><br><br>"
-            "Checklist de GTA 2 : missions des cabines, kill frenzies et jetons des trois quartiers.<br>"
-            "Lit la partie en cours (gta2.exe 11.44, lecture seule) et garde ce qui a été vu réussi.<br><br>"
+            "Checklist de GTA 2 : missions des cabines, kill frenzies, jetons, score et niveaux bonus "
+            "des trois quartiers.<br>"
+            "Lit la partie en cours (gta2.exe 11.44, lecture seule), garde ce qui a été vu réussi, "
+            "et lit le profil du joueur (player\\plyslotN.dat).<br><br>"
             "Les missions, les kill frenzies, les jetons et les cartes sont tirés de tes fichiers de jeu."))
 
     def _save_settings(self):

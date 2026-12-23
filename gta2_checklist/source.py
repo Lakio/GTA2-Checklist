@@ -4,7 +4,7 @@ import traceback
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 
-from . import memory
+from . import memory, profile
 
 POLL_MS = 1000
 
@@ -12,10 +12,13 @@ POLL_MS = 1000
 class SourceWorker(QObject):
     snapshot = Signal(object)          # Snapshot de la partie (ou None)
     status = Signal(str, str)          # niveau ("ok", "warn", "off"), message
+    profile = Signal(object)           # Profile (player\plyslotN.dat) ou None
 
-    def __init__(self, districts: list[dict]):
+    def __init__(self, districts: list[dict], game_dir: str | None):
         super().__init__()
         self.districts = districts
+        self.game_dir = game_dir
+        self._profile_key = None
         self._mem: memory.GameMemory | None = None
         self._timer: QTimer | None = None
         self._last_error = ""
@@ -44,7 +47,17 @@ class SourceWorker(QObject):
                 self._last_error = msg
             self.status.emit("warn", msg)
 
+    def _read_profile(self):
+        if not self.game_dir:
+            return
+        prof = profile.read_profile(self.game_dir)
+        key = (prof.path, prof.mtime) if prof else None
+        if key != self._profile_key:
+            self._profile_key = key
+            self.profile.emit(prof)
+
     def _tick(self):
+        self._read_profile()
         if self._mem and not self._mem.alive():
             self._mem.close()
             self._mem = None
@@ -77,10 +90,10 @@ class SourceWorker(QObject):
 class SourceController(QObject):
     rescan = Signal()
 
-    def __init__(self, districts: list[dict], parent=None):
+    def __init__(self, districts: list[dict], game_dir: str | None, parent=None):
         super().__init__(parent)
         self.thread = QThread()
-        self.worker = SourceWorker(districts)
+        self.worker = SourceWorker(districts, game_dir)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.start)
         self.rescan.connect(self.worker.rescan)

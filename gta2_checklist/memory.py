@@ -32,6 +32,10 @@ TOKENS_OWNER_PTR = 0x665788       # gta2.exe 11.44 : objet qui garde les 50 jeto
 TOKENS_OFFSET = 0x20
 PED_CHAR = 0x168                  # Ped → objet du personnage
 PED_CAR = 0x16C                   # Ped → voiture conduite
+PED_PLAYER = 0x15C               # Ped → Player
+PLAYER_SCORE = 0x2D4              # Player : score (argent), vies, multiplicateur
+PLAYER_LIVES = 0x684
+PLAYER_MULT = 0x6BC
 CHAR_SPRITE = 0x80
 CAR_SPRITE = 0x50
 SPRITE_XYZ = 0x14
@@ -177,12 +181,27 @@ class GameMemory:
             return None                         # autre version du jeu : adresse inconnue
         return [i for i, b in enumerate(arr) if b == 0]
 
-    def _position(self, script: bytes, district: dict) -> tuple[float, float, float] | None:
+    @staticmethod
+    def _ped(script: bytes, district: dict) -> int:
         p = district.get("player_cmd")  # pointeur vers le personnage, posé à +8 par le jeu
-        if not p:
-            return None
+        return struct.unpack_from("<I", script, gta2data.SCRIPT_OFFSET + p + 8)[0] if p else 0
+
+    def _player_stats(self, ped: int) -> tuple[int, int, int] | None:
         try:
-            ped = struct.unpack_from("<I", script, gta2data.SCRIPT_OFFSET + p + 8)[0]
+            player = self.u32(ped + PED_PLAYER) if ped else 0
+            if not player:
+                return None
+            score, = struct.unpack("<i", self.read(player + PLAYER_SCORE, 4))
+            lives, = struct.unpack("<i", self.read(player + PLAYER_LIVES, 4))
+            mult, = struct.unpack("<i", self.read(player + PLAYER_MULT, 4))
+        except (GameNotRunning, struct.error):
+            return None
+        if not (0 <= score < 100_000_000 and 0 <= lives < 100 and 0 < mult < 100):
+            return None                     # pointeur pas encore prêt ou autre version
+        return score, lives, mult
+
+    def _position(self, ped: int) -> tuple[float, float, float] | None:
+        try:
             if not ped:
                 return None
             car = self.u32(ped + PED_CAR)
@@ -232,7 +251,11 @@ class GameMemory:
         snap.tokens_collected = self._tokens()
         snap.diagnostics["jetons"] = ("non lus (version du jeu ?)" if snap.tokens_collected is None
                                       else f"{len(snap.tokens_collected)} ramassés")
-        snap.player = self._position(script, district)
+        ped = self._ped(script, district)
+        snap.player = self._position(ped)
+        stats = self._player_stats(ped)
+        if stats:
+            snap.score, snap.lives, snap.multiplier = stats
         name = district["name"]
         snap.label = f"GTA 2 — {name}"
         return snap

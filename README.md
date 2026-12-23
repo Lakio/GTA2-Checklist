@@ -14,26 +14,31 @@ Pour chacun des trois quartiers (Downtown, Residential, Industrial) :
   - cabine rouge : mission difficile ;
   - chaque mission a son titre et son briefing, en français si le jeu est en français ;
 - le dernier boulot du quartier ;
+- le score à atteindre pour finir le quartier (1, 3 puis 5 millions) ;
 - les 20 kill frenzies, avec l'arme ou le véhicule imposé ;
 - les 50 jetons ;
+- les 3 niveaux bonus (9 en tout), qui se débloquent en finissant le quartier :
+  - le premier, en finissant le quartier ;
+  - le deuxième, si tous les boulots du quartier sont faits, dernier boulot compris ;
+  - le troisième, si les 50 jetons sont ramassés ;
 - les cabines, les kill frenzies et les jetons, sur la carte du quartier.
 
-Le détail des missions et les cartes viennent de tes propres fichiers (`data\*.scr`, `*.gmp`, `*.sty`, `f.gxt` ou `e.gxt`).
+Le détail des missions et les cartes viennent de tes propres fichiers (`data\*.scr`, `*.gmp`, `*.sty`, `test1.seq`, `f.gxt` ou `e.gxt`).
 
 ## Lecture du jeu
 
 L'appli lit la partie en cours dans `gta2.exe` (version 11.44, la dernière version PC). Elle lit seulement, elle n'écrit jamais dans le jeu. Elle voit :
 
 - le quartier chargé ;
+- le score, le multiplicateur et les vies ;
 - les missions réussies ;
 - les kill frenzies réussis ou ratés ;
 - les jetons ramassés ;
 - ta position sur la carte.
 
-GTA 2 n'enregistre qu'aux églises. L'appli garde donc tout ce qu'elle a vu réussi, quartier par quartier, même après la fermeture du jeu.
+GTA 2 n'enregistre qu'aux églises. L'appli garde donc tout ce qu'elle a vu réussi, quartier par quartier, même après la fermeture du jeu. Quand tu recommences une partie, utilise **Outils → Oublier les résultats vus en jeu**.
 
-- Quand tu recommences une partie, utilise **Outils → Oublier les résultats vus en jeu**.
-- Le dernier boulot est coché quand l'appli voit le quartier suivant chargé. Pour celui d'Industrial, coche-le à la main.
+Elle lit aussi le profil du joueur choisi dans le menu du jeu (`player\plyslotN.dat`). Il indique les quartiers finis, les niveaux bonus débloqués et leur meilleur score. Un niveau bonus est coché quand un score y est enregistré.
 
 Tu peux aussi cocher ou décocher n'importe quelle ligne à la main.
 

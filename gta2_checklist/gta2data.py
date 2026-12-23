@@ -37,6 +37,8 @@ CMD_LAUNCH_MISSION = 274
 CMD_START_BASIC_KF = 422
 CMD_DO_BASIC_KF = 423
 CMD_PASSED_FLAG = 346
+CMD_FINISH_SCORE = 343           # score à atteindre pour finir le quartier
+CMD_TOTAL_MISSIONS = 344
 CMD_SECRETS_PASSED = 389
 CMD_SECRETS_FAILED = 390
 
@@ -200,6 +202,42 @@ class District:
     signature: str = ""                    # octets du script, pour le retrouver en mémoire
     offsets: dict = field(default_factory=dict)   # variable lue en mémoire → position dans le script
     player_cmd: int = 0                    # position de la commande PLAYER_PED
+    target: int = 0                        # score à atteindre pour finir le quartier
+    total_jobs: int = 0                    # boulots comptés par le jeu (dernier boulot compris)
+    bonus: list[dict] = field(default_factory=list)   # niveaux bonus 1 à 3
+
+
+def load_sequence(data_dir: Path) -> list[tuple[str, list[str]]]:
+    """test1.seq : ordre des niveaux. Chaque quartier (MAIN) est suivi de ses niveaux bonus."""
+    out: list[tuple[str, list[str]]] = []
+    kind = None
+    try:
+        lines = (data_dir / "test1.seq").read_text(encoding="latin-1").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        key, _, value = (part.strip() for part in line.partition("="))
+        if key == "MainOrBonus":
+            kind = value.upper()
+        elif key == "SCRFile" and value:
+            stem = Path(value).stem.lower()
+            if kind == "MAIN":
+                out.append((stem, []))
+            elif kind == "BONUS" and out:
+                out[-1][1].append(stem)
+    return out
+
+
+def bonus_brief(path: Path, gxt: dict[str, str]) -> str:
+    """Premier briefing d'un niveau bonus (sa clé GXT est écrite en nombre)."""
+    try:
+        sc = Script(path.read_bytes())
+    except (OSError, ValueError, IndexError, struct.error):
+        return ""
+    for c in sc.cmds:
+        if c.type == CMD_DISPLAY_BRIEF and gxt.get(str(c.raw[0])):
+            return gxt[str(c.raw[0])]
+    return ""
 
 
 def _main_brief(briefs: list[str], gxt: dict[str, str]) -> str:
@@ -244,6 +282,10 @@ def extract_district(data_dir: Path, code: str, name: str, gxt: dict[str, str]) 
             dist.counters["frenzies_passed"] = c.raw[0]
         elif c.type == CMD_SECRETS_FAILED:
             dist.counters["frenzies_failed"] = c.raw[0]
+        elif c.type == CMD_FINISH_SCORE:
+            dist.target = c.raw[0] | c.raw[1] << 16
+        elif c.type == CMD_TOTAL_MISSIONS:
+            dist.total_jobs = c.raw[1]
 
     # --- cabines → modèles de mission
     # chaque cabine a son thread (THREAD_DECLARE4, cabine en 6e mot) qui appelle juste
