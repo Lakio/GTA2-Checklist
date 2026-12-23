@@ -243,6 +243,9 @@ class GameMemory:
         snap.in_game = True
         snap.district = self.district
         snap.missions_flags = {m["file"]: (counter(m["flag"]) or 0) > 0 for m in district["missions"]}
+        final_flag = (district.get("final") or {}).get("flag")
+        if final_flag is not None:
+            snap.final_done = (counter(final_flag) or 0) > 0
         snap.missions_passed = counter(district["counters"].get("missions_passed"))
         snap.frenzies_passed = counter(district["counters"].get("frenzies_passed"))
         snap.frenzies_failed = counter(district["counters"].get("frenzies_failed"))

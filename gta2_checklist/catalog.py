@@ -8,13 +8,14 @@ Pour chaque quartier (Downtown, Residential, Industrial) :
     - les 3 niveaux bonus.
 
 Sources : la partie en cours (live.json garde, quartier par quartier, tout ce qui a été vu
-réussi) et le profil du joueur (player\plyslotN.dat : quartiers finis, niveaux bonus
+réussi), la sauvegarde de l'église (player\plyslotN.svg) et le profil du joueur
+(player\plyslotN.dat : quartiers finis, niveaux bonus
 débloqués et leurs scores).
 
 Règles :
     ("mission", quartier, fichier)   mission réussie
-    ("final", quartier)              dernier boulot : compteur de boulots du jeu au total,
-                                     ou bonus 2 débloqué (il exige tous les boulots)
+    ("final", quartier)              dernier boulot : son drapeau, le compteur de boulots du
+                                     jeu au total, ou bonus 2 débloqué (il exige tous les boulots)
     ("score", quartier)              score à atteindre
     ("frenzy", quartier, n)          kill frenzy n réussi
     ("token", quartier, n)           jeton n ramassé
@@ -91,7 +92,7 @@ def build_catalog(game_data: dict) -> list[Category]:
                                   group=group))
         for i, k in enumerate(d["frenzies"]):
             where = k.get("area") or f"case {k['x']:.0f}, {k['y']:.0f}"
-            how = f"En {k['vehicle']}. " if k.get("vehicle") else ""
+            how = (f"En {k['vehicle']}. " if k.get("vehicle") else "") + "Une seule tentative. "
             cat.items.append(Item(f"{code}:kf{i}", f"Kill frenzy {i + 1} — {where}", code,
                                   ("frenzy", code, i), (k["x"], k["y"]),
                                   note=(how + (f"« {k['brief']} »" if k["brief"] else "")).strip(),
@@ -166,7 +167,8 @@ def evaluate(rule, ctx: dict) -> bool | None:
     if op == "final":
         total = district.get("total_jobs") or 0
         b2 = stage(ctx, code, 2)
-        if (total and (seen or {}).get("jobs", -1) >= total) or (b2 and b2.unlocked):
+        if ((seen or {}).get("final") or (total and (seen or {}).get("jobs", -1) >= total)
+                or (b2 and b2.unlocked)):
             return True
         return False if seen is not None or b2 is not None else None
     if op == "bonus":

@@ -15,7 +15,7 @@ Pour chacun des trois quartiers (Downtown, Residential, Industrial) :
   - chaque mission a son titre et son briefing, en français si le jeu est en français ;
 - le dernier boulot du quartier ;
 - le score à atteindre pour finir le quartier (1, 3 puis 5 millions) ;
-- les 20 kill frenzies, avec l'arme ou le véhicule imposé ;
+- les 20 kill frenzies, avec l'arme ou le véhicule imposé. Chacun ne se tente qu'une fois : un kill frenzy raté ne revient pas, sauf si tu recharges ta sauvegarde ;
 - les 50 jetons ;
 - les 3 niveaux bonus (9 en tout), qui se débloquent en finissant le quartier :
   - le premier, en finissant le quartier ;
@@ -36,7 +36,9 @@ L'appli lit la partie en cours dans `gta2.exe` (version 11.44, la dernière vers
 - les jetons ramassés ;
 - ta position sur la carte.
 
-GTA 2 n'enregistre qu'aux églises. L'appli garde donc tout ce qu'elle a vu réussi, quartier par quartier, même après la fermeture du jeu. Quand tu recommences une partie, utilise **Outils → Oublier les résultats vus en jeu**.
+Elle lit aussi la sauvegarde faite à l'église (`player\plyslotN.svg`). Elle y trouve le quartier, le score, les missions réussies, le dernier boulot, les jetons ramassés et les kill frenzies déjà tentés. **Fichier → Ouvrir une sauvegarde** permet d'en lire une autre.
+
+L'appli garde tout ce qu'elle a vu réussi, quartier par quartier, même après la fermeture du jeu. Quand tu recommences une partie, utilise **Outils → Oublier les résultats vus en jeu**.
 
 Elle lit aussi le profil du joueur choisi dans le menu du jeu (`player\plyslotN.dat`). Il indique les quartiers finis, les niveaux bonus débloqués et leur meilleur score. Un niveau bonus est coché quand un score y est enregistré.
 

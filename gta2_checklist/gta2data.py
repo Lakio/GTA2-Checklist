@@ -37,6 +37,9 @@ CMD_LAUNCH_MISSION = 274
 CMD_START_BASIC_KF = 422
 CMD_DO_BASIC_KF = 423
 CMD_PASSED_FLAG = 346
+CMD_GANG_PASSED_FLAGS = (347, 348, 349)
+CMD_S_EQUAL_I = 94                # variable = valeur
+CMD_INCREMENT = 96
 CMD_FINISH_SCORE = 343           # score à atteindre pour finir le quartier
 CMD_TOTAL_MISSIONS = 344
 CMD_SECRETS_PASSED = 389
@@ -240,6 +243,20 @@ def bonus_brief(path: Path, gxt: dict[str, str]) -> str:
     return ""
 
 
+def passed_flag(path: Path, passed_counters: set[int]) -> int | None:
+    """Drapeau « réussie » d'une mission : à la réussite, elle le met à 1 puis augmente
+    le compteur de missions réussies (du quartier ou de son gang)."""
+    try:
+        sc = Script(path.read_bytes(), mission=True)
+    except (OSError, ValueError, IndexError, struct.error):
+        return None
+    for a, b in zip(sc.cmds, sc.cmds[1:]):
+        if (a.type == CMD_S_EQUAL_I and a.raw[1] == 1 and b.type == CMD_INCREMENT
+                and b.raw[0] in passed_counters):
+            return a.raw[0]
+    return None
+
+
 def _main_brief(briefs: list[str], gxt: dict[str, str]) -> str:
     """Consigne de la mission : le premier briefing assez long (le premier est parfois
     un simple cri, « TUEZ LES INTRUS ! »)."""
@@ -282,6 +299,8 @@ def extract_district(data_dir: Path, code: str, name: str, gxt: dict[str, str]) 
             dist.counters["frenzies_passed"] = c.raw[0]
         elif c.type == CMD_SECRETS_FAILED:
             dist.counters["frenzies_failed"] = c.raw[0]
+        elif c.type in CMD_GANG_PASSED_FLAGS:
+            dist.counters[f"gang{c.type - CMD_GANG_PASSED_FLAGS[0] + 1}_passed"] = c.raw[0]
         elif c.type == CMD_FINISH_SCORE:
             dist.target = c.raw[0] | c.raw[1] << 16
         elif c.type == CMD_TOTAL_MISSIONS:
@@ -322,7 +341,12 @@ def extract_district(data_dir: Path, code: str, name: str, gxt: dict[str, str]) 
             if [px, py] not in m["phones"]:
                 m["phones"].append([px, py])
 
+    passed_counters = set(dist.counters.values()) - {dist.counters.get("frenzies_passed"),
+                                                     dist.counters.get("frenzies_failed")}
     for m in missions.values():
+        own = passed_flag(data_dir / code / f"{m['file']}.scr", passed_counters)
+        if own is not None:
+            m["flag"] = own              # la 2e mission d'une cabine n'a pas son drapeau dans le modèle
         title, briefs = mission_texts(data_dir / code / f"{m['file']}.scr")
         m["title"] = gxt.get(title, "").strip()
         m["brief"] = _main_brief(briefs, gxt)
@@ -335,7 +359,7 @@ def extract_district(data_dir: Path, code: str, name: str, gxt: dict[str, str]) 
     if end.is_file():
         title, briefs = mission_texts(end)
         dist.final = {"file": f"{code}_end", "title": gxt.get(title, "").strip(),
-                      "brief": _main_brief(briefs, gxt)}
+                      "brief": _main_brief(briefs, gxt), "flag": passed_flag(end, passed_counters)}
 
     # --- kill frenzies
     for k, c in enumerate(cmds):
@@ -361,6 +385,7 @@ def extract_district(data_dir: Path, code: str, name: str, gxt: dict[str, str]) 
     if dist.final and not dist.final["title"]:
         dist.final["title"] = "Dernier boulot"
     wanted = [m["flag"] for m in dist.missions] + [f["bonus"] for f in dist.frenzies]
+    wanted.append((dist.final or {}).get("flag"))
     wanted += list(dist.counters.values())
     dist.offsets = {str(i): sc.pointers[i] for i in wanted
                     if i is not None and 0 <= i < len(sc.pointers) and sc.pointers[i]}

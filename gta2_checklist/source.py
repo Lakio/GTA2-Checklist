@@ -1,10 +1,11 @@
 """Lecture du jeu en cours dans un thread à part."""
 
 import traceback
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal, Slot
 
-from . import memory, profile
+from . import memory, profile, savegame
 
 POLL_MS = 1000
 
@@ -13,12 +14,15 @@ class SourceWorker(QObject):
     snapshot = Signal(object)          # Snapshot de la partie (ou None)
     status = Signal(str, str)          # niveau ("ok", "warn", "off"), message
     profile = Signal(object)           # Profile (player\plyslotN.dat) ou None
+    save = Signal(object)              # Snapshot de la sauvegarde de l'église ou None
 
     def __init__(self, districts: list[dict], game_dir: str | None):
         super().__init__()
         self.districts = districts
         self.game_dir = game_dir
         self._profile_key = None
+        self._save_key = None
+        self.save_override: str | None = None     # sauvegarde choisie à la main
         self._mem: memory.GameMemory | None = None
         self._timer: QTimer | None = None
         self._last_error = ""
@@ -56,8 +60,30 @@ class SourceWorker(QObject):
             self._profile_key = key
             self.profile.emit(prof)
 
+    def _read_save(self):
+        if self.save_override:
+            path = Path(self.save_override)
+        elif self.game_dir:
+            path = savegame.save_path(self.game_dir, profile.current_slot())
+        else:
+            return
+        try:
+            key = (str(path), path.stat().st_mtime)
+        except OSError:
+            key = None
+        if key != self._save_key:
+            self._save_key = key
+            self.save.emit(savegame.read_save(path, self.districts) if key else None)
+
+    @Slot(str)
+    def set_save_path(self, path: str):
+        self.save_override = path or None
+        self._save_key = None
+        self.tick()
+
     def _tick(self):
         self._read_profile()
+        self._read_save()
         if self._mem and not self._mem.alive():
             self._mem.close()
             self._mem = None
@@ -89,6 +115,7 @@ class SourceWorker(QObject):
 
 class SourceController(QObject):
     rescan = Signal()
+    set_save_path = Signal(str)
 
     def __init__(self, districts: list[dict], game_dir: str | None, parent=None):
         super().__init__(parent)
@@ -97,6 +124,7 @@ class SourceController(QObject):
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.start)
         self.rescan.connect(self.worker.rescan)
+        self.set_save_path.connect(self.worker.set_save_path)
 
     def start(self):
         self.thread.start()

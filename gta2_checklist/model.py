@@ -20,5 +20,7 @@ class Snapshot:
     frenzies_failed: int | None = None
     frenzy_states: list[int | None] = field(default_factory=list)  # -3 réussi, -4 raté
     tokens_collected: list[int] | None = None     # numéros des jetons ramassés
+    final_done: bool | None = None                # dernier boulot réussi
+    frenzies_started: list[int] | None = None     # kill frenzies déjà tentés (sauvegarde)
     timestamp: float = field(default_factory=time.time)
     diagnostics: dict = field(default_factory=dict)

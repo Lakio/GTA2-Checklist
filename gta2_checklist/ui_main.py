@@ -37,6 +37,7 @@ class MainWindow(QMainWindow):
         self.districts = {c.id: c.district for c in self.cats}
         self.snap: Snapshot | None = None
         self.profile = None
+        self.save_snap: Snapshot | None = None
         self.auto: dict[str, bool | None] = {}
 
         self._build_ui()
@@ -47,6 +48,9 @@ class MainWindow(QMainWindow):
         self.source = SourceController(game_data.get("districts", []), game_dir, self)
         self.source.worker.snapshot.connect(self.on_snapshot)
         self.source.worker.profile.connect(self.on_profile)
+        self.source.worker.save.connect(self.on_save)
+        if self.settings.get("save_path"):
+            self.source.worker.save_override = self.settings["save_path"]
         self.source.worker.status.connect(self.on_status)
         self.source.start()
 
@@ -181,6 +185,13 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self):
         m = self.menuBar().addMenu("&Fichier")
+        act = QAction("Ouvrir une sauvegarde (.svg)…", self)
+        act.setShortcut(QKeySequence.Open)
+        act.triggered.connect(self.choose_save)
+        m.addAction(act)
+        act = QAction("Revenir à la sauvegarde du joueur en cours", self)
+        act.triggered.connect(lambda: self._set_save(""))
+        m.addAction(act)
         act = QAction("Dossier du jeu…", self)
         act.triggered.connect(self.choose_data_dir)
         m.addAction(act)
@@ -274,6 +285,14 @@ class MainWindow(QMainWindow):
             if value is not None and value > store.get(key, -1):
                 store[key] = value
                 changed = True
+        if snap.final_done and not store.get("final"):
+            store["final"] = True
+            changed = True
+        if snap.frenzies_started:
+            started = set(store.get("frenzies_started", []))
+            if not set(snap.frenzies_started) <= started:
+                store["frenzies_started"] = sorted(started | set(snap.frenzies_started))
+                changed = True
         if snap.tokens_collected is not None:
             tokens = set(store.get("tokens", []))
             if not set(snap.tokens_collected) <= tokens:
@@ -281,6 +300,30 @@ class MainWindow(QMainWindow):
                 changed = True
         if changed:
             gamefiles.save_json("live.json", self.live_store)
+
+    def on_save(self, snap: Snapshot | None):
+        self.save_snap = snap
+        if snap and snap.district:
+            self._record_live(snap)
+        self.refresh()
+
+    def choose_save(self):
+        start = str(Path(self.data_dir).parent / "player") if self.data_dir else ""
+        path, _ = QFileDialog.getOpenFileName(self, "Ouvrir une sauvegarde de GTA 2", start,
+                                              "Sauvegarde GTA 2 (*.svg);;Tous (*)")
+        if path:
+            self._set_save(path)
+
+    def _set_save(self, path: str):
+        if path:
+            self.settings["save_path"] = path
+        else:
+            self.settings.pop("save_path", None)
+            stored = gamefiles.load_json("settings.json", {})
+            stored.pop("save_path", None)
+            gamefiles.save_json("settings.json", stored)
+        self._save_settings()
+        self.source.set_save_path.emit(path)
 
     def on_profile(self, prof):
         self.profile = prof
@@ -328,7 +371,9 @@ class MainWindow(QMainWindow):
         if it.rule and it.rule[0] == "frenzy":
             state = self.live_store.get(it.rule[1], {}).get("frenzies", {}).get(str(it.rule[2]))
             if state == -4:
-                return "Raté (à refaire ?)"
+                return "Raté (ne se refait pas)"
+            if it.rule[2] in self.live_store.get(it.rule[1], {}).get("frenzies_started", []):
+                return "Tenté"
         return "À faire"
 
     def _refresh_tree(self):
@@ -560,6 +605,16 @@ class MainWindow(QMainWindow):
             lines.append("Kill frenzies : " + ", ".join(
                 f"{i + 1}={KF_TEXT.get(v, v)}" for i, v in enumerate(s.frenzy_states) if v))
             lines.append(f"Jetons ramassés : {s.tokens_collected}")
+        lines.append("")
+        sv = self.save_snap
+        if sv:
+            lines.append(f"Sauvegarde : {sv.diagnostics.get('fichier')} — {sv.label}")
+            lines.append(f"  score {sv.score}, ×{sv.multiplier}, vies {sv.lives}, boulots {sv.missions_passed}, "
+                         f"dernier boulot {sv.final_done}, kill frenzies réussis {sv.frenzies_passed} / "
+                         f"ratés {sv.frenzies_failed} / commencés {sv.frenzies_started}, "
+                         f"jetons {len(sv.tokens_collected or [])}")
+        else:
+            lines.append("Sauvegarde (player\\plyslotN.svg) : aucune")
         lines.append("")
         prof = self.profile
         if prof:

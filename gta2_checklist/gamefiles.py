@@ -9,7 +9,7 @@ from . import gta2data
 
 APPDATA_NAME = "GTA2_Checklist"
 TEXTS = ("f.gxt", "e.gxt")          # français, sinon anglais
-DATA_VERSION = 4
+DATA_VERSION = 5
 LEVELS = ("facile", "moyen", "difficile")
 
 
